@@ -31,13 +31,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var (
-	memRequestRatio, memLimitRatio, cpuRequestRatio, cpuLimitRatio float64
-	allNamespaces                                                  bool
-	namespace                                                      string
-	logLevel                                                       string
-)
-
 type Options struct {
 	memRequestRatio float64
 	memLimitRatio   float64
@@ -49,8 +42,8 @@ type Options struct {
 	streams         genericclioptions.IOStreams
 	duration        int
 
-	clientset        *kubernetes.Clientset
-	metricsclientset *metricsv.Clientset
+	clientset        kubernetes.Interface
+	metricsclientset metricsv.Interface
 }
 
 func newCmd(streams genericclioptions.IOStreams) *cobra.Command {
@@ -87,17 +80,24 @@ func run(opts *Options) error {
 	pw.Style().Visibility.Time = false
 	go pw.Render()
 
-	setup(opts, pw)
+	defer pw.Stop()
+	if err := setup(opts, pw); err != nil {
+		return err
+	}
 
 	specs := PodContainers{}
-	pods(opts, pw, specs)
-	metrics(opts, pw, specs)
+	if err := pods(opts, pw, specs); err != nil {
+		return err
+	}
+	if err := metrics(opts, pw, specs); err != nil {
+		return err
+	}
 
 	for pw.IsRenderInProgress() {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	render(specs, opts.allNamespaces)
+	render(specs, opts)
 
 	return nil
 }
@@ -109,7 +109,7 @@ func setup(opts *Options, pw progress.Writer) error {
 	configFlags := genericclioptions.NewConfigFlags(true)
 	config, err := configFlags.ToRESTConfig()
 	if err != nil {
-		panic(err)
+		return err
 	}
 
 	clientcfg := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
@@ -121,19 +121,19 @@ func setup(opts *Options, pw progress.Writer) error {
 		namespace, _, err := clientcfg.Namespace()
 		opts.namespace = namespace
 		if err != nil {
-			panic(err)
+			return err
 		}
 	}
 
 	clientset, err := kubernetes.NewForConfig(config)
 	if err != nil {
-		panic(err.Error())
+		return err
 	}
 	opts.clientset = clientset
 
 	metricsclientset, err := metricsv.NewForConfig(config)
 	if err != nil {
-		panic(err.Error())
+		return err
 	}
 	opts.metricsclientset = metricsclientset
 
@@ -147,7 +147,7 @@ func pods(opts *Options, pw progress.Writer, specs PodContainers) error {
 
 	pods, err := opts.clientset.CoreV1().Pods(opts.namespace).List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
-		panic(err.Error())
+		return err
 	}
 
 	for _, pod := range pods.Items {
@@ -162,11 +162,11 @@ func pods(opts *Options, pw progress.Writer, specs PodContainers) error {
 				ContainerName: container.Name,
 				Requests: Resources{
 					CPU:    uint64(container.Resources.Requests.Cpu().MilliValue()),
-					Memory: container.Resources.Requests.Memory().ToDec().AsDec().UnscaledBig().Uint64(),
+					Memory: uint64(container.Resources.Requests.Memory().Value()),
 				},
 				Limits: Resources{
 					CPU:    uint64(container.Resources.Limits.Cpu().MilliValue()),
-					Memory: container.Resources.Limits.Memory().ToDec().AsDec().UnscaledBig().Uint64(),
+					Memory: uint64(container.Resources.Limits.Memory().Value()),
 				},
 			}
 		}
@@ -183,7 +183,7 @@ func metrics(opts *Options, pw progress.Writer, specs PodContainers) error {
 	for i := 1; i <= loops; i += 1 {
 		metrics, err := opts.metricsclientset.MetricsV1beta1().PodMetricses(opts.namespace).List(context.TODO(), metav1.ListOptions{})
 		if err != nil {
-			panic(err.Error())
+			return err
 		}
 		for _, metric := range metrics.Items {
 			for _, container := range metric.Containers {
@@ -191,7 +191,7 @@ func metrics(opts *Options, pw progress.Writer, specs PodContainers) error {
 				if s, ok := specs[id]; ok {
 					s.Usage = Resources{
 						CPU:    max(s.Usage.CPU, uint64(container.Usage.Cpu().MilliValue())),
-						Memory: max(s.Usage.Memory, container.Usage.Memory().ToDec().AsDec().UnscaledBig().Uint64()),
+						Memory: max(s.Usage.Memory, uint64(container.Usage.Memory().Value())),
 					}
 					specs[id] = s
 				}
@@ -207,7 +207,7 @@ func metrics(opts *Options, pw progress.Writer, specs PodContainers) error {
 	return nil
 }
 
-func render(specs PodContainers, showNamespace bool) {
+func render(specs PodContainers, opts *Options) {
 
 	t := table.NewWriter()
 	t.SetOutputMirror(os.Stdout)
@@ -222,7 +222,7 @@ func render(specs PodContainers, showNamespace bool) {
 	})
 
 	rows := table.Row{"Pod", "Container", "Req CPU", "Lim CPU", "Use CPU", "Req Mem", "Lim Mem", "Use Mem"}
-	if showNamespace {
+	if opts.allNamespaces {
 		rows = append(table.Row{"Namespace"}, rows...)
 	}
 	t.AppendHeader(rows)
@@ -239,7 +239,7 @@ func render(specs PodContainers, showNamespace bool) {
 			s.PodName,
 			s.ContainerName,
 		}
-		if showNamespace {
+		if opts.allNamespaces {
 			data = append([]interface{}{s.Namespace}, data...)
 		}
 		cpursum += s.Requests.CPU
@@ -248,11 +248,11 @@ func render(specs PodContainers, showNamespace bool) {
 		memrsum += s.Requests.Memory
 		memlsum += s.Limits.Memory
 		memusum += s.Usage.Memory
-		data = append(data, tuning(s.Requests.CPU, s.Limits.CPU, s.Usage.CPU, s.Requests.Memory, s.Limits.Memory, s.Usage.Memory)...)
+		data = append(data, tuning(s.Requests.CPU, s.Limits.CPU, s.Usage.CPU, s.Requests.Memory, s.Limits.Memory, s.Usage.Memory, opts)...)
 		t.AppendRow(data)
 	}
 	footerRow := table.Row{"Total", "", clean(fmt.Sprintf("%dm", cpursum)), clean(fmt.Sprintf("%dm", cpulsum)), clean(fmt.Sprintf("%dm", cpuusum)), clean(humanize.IBytes(memrsum)), clean(humanize.IBytes(memlsum)), clean(humanize.IBytes(memusum))}
-	if showNamespace {
+	if opts.allNamespaces {
 		footerRow = append(table.Row{""}, footerRow...)
 	}
 	t.AppendFooter(footerRow)
@@ -277,7 +277,7 @@ func max(a, b uint64) uint64 {
 	return b
 }
 
-func tuning(cpur, cpul, cpuu, memr, meml, memu uint64) []interface{} {
+func tuning(cpur, cpul, cpuu, memr, meml, memu uint64, opts *Options) []interface{} {
 	scpur := clean(fmt.Sprintf("%dm", cpur))
 	scpul := clean(fmt.Sprintf("%dm", cpul))
 	scpuu := clean(fmt.Sprintf("%dm", cpuu))
@@ -286,11 +286,11 @@ func tuning(cpur, cpul, cpuu, memr, meml, memu uint64) []interface{} {
 	smemu := clean(humanize.IBytes(memu))
 
 	// memory
-	if memr > uint64(float64(memu)*memRequestRatio) {
+	if memr > uint64(float64(memu)*opts.memRequestRatio) {
 		smemr = text.FgHiCyan.Sprint(smemr)
 		// smemu = text.FgYellow.Sprint(smemu)
 	}
-	if meml > uint64(float64(memr)*memLimitRatio) {
+	if meml > uint64(float64(memr)*opts.memLimitRatio) {
 		smeml = text.FgHiCyan.Sprint(smeml)
 	}
 
@@ -302,11 +302,11 @@ func tuning(cpur, cpul, cpuu, memr, meml, memu uint64) []interface{} {
 	}
 
 	// cpu
-	if cpur > uint64(float64(cpuu+1)*cpuRequestRatio) {
+	if cpur > uint64(float64(cpuu+1)*opts.cpuRequestRatio) {
 		scpur = text.FgHiCyan.Sprint(scpur)
 		// scpuu = text.FgYellow.Sprint(scpuu)
 	}
-	if cpul > uint64(float64(cpur)*cpuLimitRatio) {
+	if cpul > uint64(float64(cpur)*opts.cpuLimitRatio) {
 		scpul = text.FgHiCyan.Sprint(scpul)
 	}
 

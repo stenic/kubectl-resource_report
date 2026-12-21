@@ -1,10 +1,10 @@
-FROM golang:1.19 as builder
+FROM golang:1.27 as builder
 
 WORKDIR /workspace
 COPY go.* .
 RUN go mod download
 COPY main.go main.go
-RUN CGO_ENABLED=0 GOOS=linux go build -a -o /kubectl-resource_report main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -a -o /kubectl-resource_report .
 
 
 # Use distroless as minimal base image to package the project
