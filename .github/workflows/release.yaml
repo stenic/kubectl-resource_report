@@ -13,7 +13,7 @@ jobs:
       - name: Setup go
         uses: actions/setup-go@v2
         with:
-          go-version: "1.19"
+          go-version: "1.27"
       - uses: actions/cache@v2
         with:
           path: |
@@ -24,6 +24,7 @@ jobs:
       - run: |
           go vet ./...
           go test ./...
+          go build ./...
     
   version:
     name: Semantic versioning
@@ -37,7 +38,7 @@ jobs:
       - name: Setup go
         uses: actions/setup-go@v2
         with:
-          go-version: "1.19"
+          go-version: "1.27"
       - uses: actions/setup-node@v3
         with:
           node-version: 14
@@ -76,7 +77,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v2
         with:
-          go-version: 1.19
+          go-version: "1.27"
       - name: Install vembed
         run: go install github.com/NoUseFreak/go-vembed/vembed@latest
       - name: Prepare vembed info
@@ -85,8 +86,8 @@ jobs:
         uses: goreleaser/goreleaser-action@v2
         with:
           distribution: goreleaser
-          version: latest
-          args: release --rm-dist
+          version: v1.26.2
+          args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GH_PAT }}
 
