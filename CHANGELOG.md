@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.1.0](https://github.com/stenic/kubectl-resource_report/compare/v1.0.4...v1.1.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* restore automated release workflow ([218178a](https://github.com/stenic/kubectl-resource_report/commit/218178af48b3210ede987f2361ff20d6cf4d652f))
+* update build and validate kubernetes reporting ([227e8c5](https://github.com/stenic/kubectl-resource_report/commit/227e8c5258b56669800a59734397893b6533244b))
+
+
+### Features
+
+* Show namespace name in all namespaces overview ([2097a55](https://github.com/stenic/kubectl-resource_report/commit/2097a55b09188a72c29911619be5e9f958cf4adc))
+
 ## [1.0.4](https://github.com/stenic/kubectl-resource_report/compare/v1.0.3...v1.0.4) (2023-06-03)
 
 
