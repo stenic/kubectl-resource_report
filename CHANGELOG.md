@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.1.1](https://github.com/stenic/kubectl-resource_report/compare/v1.1.0...v1.1.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* separate release and package repository tokens ([596c8c8](https://github.com/stenic/kubectl-resource_report/commit/596c8c832309938792376dccfdcfd07d2faa344f))
+
 # [1.1.0](https://github.com/stenic/kubectl-resource_report/compare/v1.0.4...v1.1.0) (2026-12-21)
 
 
