@@ -95,7 +95,8 @@ jobs:
           version: v1.26.2
           args: release --clean
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_PAT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE_REPOSITORIES_TOKEN: ${{ secrets.GH_PAT }}
 
   docker_release:
     name: Docker release
